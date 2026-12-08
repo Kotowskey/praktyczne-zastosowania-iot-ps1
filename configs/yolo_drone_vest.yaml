@@ -1,0 +1,11 @@
+detector_model_id: yolo11n_drone_vest
+detector_model_version: "1.0.0"
+base_weights: yolo11n.pt
+data_yaml: data/yolo/drone_vest/drone_vest.yaml
+epochs: 50
+imgsz: 640
+batch: 16
+device: null
+project: artifacts/yolo
+name: drone_vest_ft
+export_onnx: true
