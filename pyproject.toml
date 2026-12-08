@@ -18,10 +18,17 @@ dependencies = [
 
 [project.optional-dependencies]
 yolo = ["ultralytics>=8.1"]
+onnx = ["onnxruntime>=1.16", "opencv-python-headless>=4.8"]
+dev = ["pytest>=7.4"]
 
 [project.scripts]
 yolo-finetune = "dv_train.yolo_finetune:main"
 build-dv-yolo = "dv_train.build_dv_yolo:main"
+yolo-infer = "dv_train.infer_onnx:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

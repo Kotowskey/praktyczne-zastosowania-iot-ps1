@@ -16,7 +16,7 @@ Classes:
 cd ModelTraining
 python -m venv --system-site-packages .venv
 source .venv/bin/activate
-pip install -e '.[yolo,dev]'
+pip install -e '.[yolo,onnx,dev]'
 ```
 
 ## Data
@@ -46,6 +46,19 @@ python -m dv_train.yolo_finetune --config configs/yolo_drone_vest.yaml
 ```
 
 Checkpoints land under `artifacts/yolo/drone_vest_ft/`. ONNX export runs after training when `export_onnx: true` in the config.
+
+## Infer (ONNX)
+
+CPU ONNX Runtime path (no Hailo). Uses the same letterbox / Ultralytics decode / NMS stack as the Raspberry edge YOLO localizer, but returns **all** detections.
+
+```bash
+# After training (or point --onnx at any exported detector)
+yolo-infer --onnx artifacts/yolo/drone_vest_ft/weights/best.onnx dv_dataset/DRONE/
+# or via config defaults:
+yolo-infer --config configs/infer_onnx.yaml path/to/frame.jpg
+```
+
+Writes `{stem}_pred.json` and annotated `{stem}_pred.jpg` under `artifacts/infer/` (override with `--out`). Useful flags: `--conf`, `--iou`, `--imgsz`, `--no-draw`.
 
 ## Versioning
 
