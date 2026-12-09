@@ -6,6 +6,8 @@ epochs: 50
 imgsz: 640
 batch: 16
 device: null
+amp: false          # mixed precision; disable on flaky iGPU / ROCm
+nms_cpu: true       # run torchvision NMS on CPU (fixes missing CUDA nms ops)
 project: artifacts/yolo
 name: drone_vest_ft
 export_onnx: true

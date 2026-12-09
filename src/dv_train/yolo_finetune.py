@@ -10,6 +10,37 @@ from dv_train.config import load_config
 from dv_train.versioning import git_commit, write_metadata
 
 
+def patch_torchvision_nms_cpu() -> None:
+    """Force torchvision NMS onto CPU.
+
+    Needed when torch sees a CUDA/ROCm device but torchvision was built without
+    CUDA `torchvision::nms` (common with system-site-packages / iGPU setups).
+    """
+    import torchvision
+
+    ops = torchvision.ops
+    if getattr(ops, "_dv_nms_cpu_patched", False):
+        return
+
+    _nms = ops.nms
+    _batched_nms = ops.batched_nms
+
+    def nms(boxes, scores, iou_threshold):  # type: ignore[no-untyped-def]
+        device = boxes.device
+        return _nms(boxes.cpu(), scores.cpu(), iou_threshold).to(device)
+
+    def batched_nms(boxes, scores, idxs, iou_threshold):  # type: ignore[no-untyped-def]
+        device = boxes.device
+        return _batched_nms(
+            boxes.cpu(), scores.cpu(), idxs.cpu(), iou_threshold
+        ).to(device)
+
+    ops.nms = nms  # type: ignore[assignment]
+    ops.batched_nms = batched_nms  # type: ignore[assignment]
+    ops._dv_nms_cpu_patched = True  # type: ignore[attr-defined]
+    print("torchvision NMS: forced CPU fallback (nms_cpu=true)")
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         description="Fine-tune YOLO for drone, vest, and no_vest detection"
@@ -27,10 +58,13 @@ def main(argv: list[str] | None = None) -> None:
     repo_root = args.config.resolve().parent.parent
 
     data_yaml = repo_root / cfg.get("data_yaml", "data/yolo/drone_vest/drone_vest.yaml")
+    amp = bool(cfg.get("amp", True))
+    nms_cpu = bool(cfg.get("nms_cpu", False))
     print("Classes: drone (0), vest (1), no_vest (2)")
     print(f"detector_model_id={cfg.get('detector_model_id')}")
     print(f"detector_model_version={cfg.get('detector_model_version')}")
     print(f"data_yaml={data_yaml}")
+    print(f"amp={amp} nms_cpu={nms_cpu}")
 
     if args.dry_run:
         if not data_yaml.is_file():
@@ -53,6 +87,9 @@ def main(argv: list[str] | None = None) -> None:
             f"Missing {data_yaml}. Run: python -m dv_train.build_dv_yolo"
         )
 
+    if nms_cpu:
+        patch_torchvision_nms_cpu()
+
     model = YOLO(cfg.get("base_weights", "yolo11n.pt"))
     results = model.train(
         data=str(data_yaml),
@@ -63,6 +100,7 @@ def main(argv: list[str] | None = None) -> None:
         project=str(repo_root / cfg.get("project", "artifacts/yolo")),
         name=str(cfg.get("name", "drone_vest_ft")),
         exist_ok=True,
+        amp=amp,
     )
 
     save_dir = Path(results.save_dir)

@@ -47,6 +47,13 @@ python -m dv_train.yolo_finetune --config configs/yolo_drone_vest.yaml
 
 Checkpoints land under `artifacts/yolo/drone_vest_ft/`. ONNX export runs after training when `export_onnx: true` in the config.
 
+On iGPU / ROCm setups where AMP or `torchvision::nms` CUDA fails, keep these in [`configs/yolo_drone_vest.yaml`](configs/yolo_drone_vest.yaml):
+
+```yaml
+amp: false
+nms_cpu: true
+```
+
 ## Infer (ONNX)
 
 CPU ONNX Runtime path (no Hailo). Uses the same letterbox / Ultralytics decode / NMS stack as the Raspberry edge YOLO localizer, but returns **all** detections.
