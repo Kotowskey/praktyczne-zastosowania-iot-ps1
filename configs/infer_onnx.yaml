@@ -1,5 +1,5 @@
 onnx_path: artifacts/yolo/drone_vest_ft/weights/best.onnx
-input_size: 640
+input_size: 960
 conf_threshold: 0.35
 iou_threshold: 0.45
 keep_class_ids: []

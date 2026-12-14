@@ -5,8 +5,9 @@ from __future__ import annotations
 import argparse
 import csv
 import random
+import re
 import shutil
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import yaml
@@ -45,6 +46,14 @@ def _clamp01(v: float) -> float:
     return max(0.0, min(1.0, v))
 
 
+_VIDEO_EXT = re.compile(r"\.(mp4|mov|avi|mkv)$", re.IGNORECASE)
+
+
+def normalize_video_id(video: str) -> str:
+    """Strip the container extension: the CSV names one clip both `x` and `x.mp4`."""
+    return _VIDEO_EXT.sub("", video)
+
+
 def load_annotations(csv_path: Path) -> list[dict]:
     rows: list[dict] = []
     with csv_path.open(newline="") as f:
@@ -58,7 +67,7 @@ def load_annotations(csv_path: Path) -> list[dict]:
                     "file": row["file"],
                     "cls": cls,
                     "class_id": CLASS_TO_ID[cls],
-                    "video": row["video"],
+                    "video": normalize_video_id(row["video"]),
                     "img_w": float(row["img_w"]),
                     "img_h": float(row["img_h"]),
                     "x": float(row["x"]),
@@ -73,10 +82,20 @@ def load_annotations(csv_path: Path) -> list[dict]:
 def split_videos_by_class(
     rows: list[dict], *, val_ratio: float = 0.2, seed: int = 42
 ) -> dict[str, str]:
-    """Assign each video to train/val. Stratify within class; no frame leakage."""
-    videos_by_class: dict[str, set[str]] = defaultdict(set)
+    """Assign each video to train/val. Stratify within class; no frame leakage.
+
+    A video is stratified by the class folder its frames live in, not by box
+    class: a DRONE clip that also shows a person carries NO VEST boxes, and
+    counting it under both classes let one class's draw overwrite the other's.
+    """
+    folders_by_video: dict[str, Counter[str]] = defaultdict(Counter)
     for row in rows:
-        videos_by_class[row["cls"]].add(row["video"])
+        folders_by_video[row["video"]][row["file"].split("/", 1)[0]] += 1
+
+    videos_by_class: dict[str, set[str]] = defaultdict(set)
+    for video, folders in folders_by_video.items():
+        top = max(sorted(folders), key=folders.__getitem__)
+        videos_by_class[top].add(video)
 
     rng = random.Random(seed)
     assignment: dict[str, str] = {}

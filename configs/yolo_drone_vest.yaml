@@ -3,7 +3,7 @@ detector_model_version: "1.0.0"
 base_weights: yolo11n.pt
 data_yaml: data/yolo/drone_vest/drone_vest.yaml
 epochs: 50
-imgsz: 640
+imgsz: 960
 batch: 16
 device: null
 amp: false          # mixed precision; disable on flaky iGPU / ROCm

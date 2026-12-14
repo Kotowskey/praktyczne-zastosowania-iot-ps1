@@ -1,6 +1,6 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
 
 [project]
 name = "dv-train"
@@ -17,8 +17,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-yolo = ["ultralytics>=8.1"]
-onnx = ["onnxruntime>=1.16", "opencv-python-headless>=4.8"]
+# onnx + onnxslim: needed by the post-training ONNX export (export_onnx: true);
+# declared here so Ultralytics does not try to pip-install them mid-run.
+yolo = ["ultralytics>=8.1", "onnx>=1.12,<2", "onnxslim>=0.1.82"]
+onnx = ["onnxruntime>=1.16", "opencv-python>=4.8"]
 dev = ["pytest>=7.4"]
 
 [project.scripts]
@@ -26,8 +28,37 @@ yolo-finetune = "dv_train.yolo_finetune:main"
 build-dv-yolo = "dv_train.build_dv_yolo:main"
 yolo-infer = "dv_train.infer_onnx:main"
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.hatch.build.targets.wheel]
+packages = ["src/dv_train"]
+
+# ---------------------------------------------------------------------------
+# Hatch environment: `hatch run <script>` creates it on first use.
+# ---------------------------------------------------------------------------
+[tool.hatch.envs.default]
+python = "3.12"
+installer = "uv"
+features = ["yolo", "onnx", "dev"]
+
+[tool.hatch.envs.default.scripts]
+build-data = "python -m dv_train.build_dv_yolo {args}"
+train = "python -m dv_train.yolo_finetune --config configs/yolo_drone_vest.yaml {args}"
+infer = "python -m dv_train.infer_onnx {args}"
+camera = "python src/camera.py {args}"
+camera-mac = "python src/camera.py --macbook --width 1280 --height 720 {args}"
+test = "pytest {args}"
+gpu = "python -c \"import torch; print(torch.__version__, 'cuda' if torch.cuda.is_available() else 'cpu', torch.cuda.get_device_name(0) if torch.cuda.is_available() else '')\""
+
+# PyPI only ships CPU torch for Windows. With the uv installer (used by hatch
+# above, or `uv pip install -e .`), Windows pulls CUDA builds from the PyTorch
+# index instead; Linux keeps PyPI torch, which is already CUDA-enabled.
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu132", marker = "sys_platform == 'win32'" }]
+torchvision = [{ index = "pytorch-cu132", marker = "sys_platform == 'win32'" }]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
