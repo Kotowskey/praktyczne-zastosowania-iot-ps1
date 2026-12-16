@@ -20,7 +20,7 @@ dependencies = [
 # onnx + onnxslim: needed by the post-training ONNX export (export_onnx: true);
 # declared here so Ultralytics does not try to pip-install them mid-run.
 yolo = ["ultralytics>=8.1", "onnx>=1.12,<2", "onnxslim>=0.1.82"]
-onnx = ["onnxruntime>=1.16", "opencv-python>=4.8"]
+onnx = ["onnxruntime>=1.16", "opencv-python>=4.8", "paho-mqtt>=2.0"]
 dev = ["pytest>=7.4"]
 
 [project.scripts]
@@ -40,11 +40,13 @@ installer = "uv"
 features = ["yolo", "onnx", "dev"]
 
 [tool.hatch.envs.default.scripts]
+vest-boxes = "python -m dv_train.vest_boxes {args}"
 build-data = "python -m dv_train.build_dv_yolo {args}"
 train = "python -m dv_train.yolo_finetune --config configs/yolo_drone_vest.yaml {args}"
 infer = "python -m dv_train.infer_onnx {args}"
 camera = "python src/camera.py {args}"
 camera-mac = "python src/camera.py --macbook --width 1280 --height 720 {args}"
+alerts = "python src/alert_viewer.py {args}"
 test = "pytest {args}"
 gpu = "python -c \"import torch; print(torch.__version__, 'cuda' if torch.cuda.is_available() else 'cpu', torch.cuda.get_device_name(0) if torch.cuda.is_available() else '')\""
 

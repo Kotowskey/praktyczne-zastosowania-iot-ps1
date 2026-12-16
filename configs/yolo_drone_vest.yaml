@@ -1,10 +1,11 @@
 detector_model_id: yolo11n_drone_vest
-detector_model_version: "1.0.0"
+detector_model_version: "2.0.0"  # 2.x: drone / vest / person classes
 base_weights: yolo11n.pt
 data_yaml: data/yolo/drone_vest/drone_vest.yaml
 epochs: 50
 imgsz: 960
 batch: 16
+workers: 2          # DataLoader processes; each costs RAM (on Windows each also loads torch + CUDA)
 device: null
 amp: false          # mixed precision; disable on flaky iGPU / ROCm
 nms_cpu: true       # run torchvision NMS on CPU (fixes missing CUDA nms ops)

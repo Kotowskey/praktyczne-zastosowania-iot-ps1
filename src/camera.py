@@ -8,6 +8,7 @@ from dv_train.infer_onnx import (
     YoloOnnxDetector,
     draw_detections
 )
+from dv_train.roles import assign_roles, has_roles
 
 MODEL_PATH = "artifacts/yolo/drone_vest_ft/weights/best.onnx"
 
@@ -94,6 +95,15 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--width", type=int, default=None)
     parser.add_argument("--height", type=int, default=None)
+    parser.add_argument(
+        "--raw", action="store_true",
+        help="Show the model's own person/vest boxes instead of worker/intruder.",
+    )
+    parser.add_argument(
+        "--mqtt", action="store_true",
+        help="Publish drone / intruder detections to the broker in configs/mqtt.yaml.",
+    )
+    parser.add_argument("--mqtt-config", default="configs/mqtt.yaml")
     return parser.parse_args()
 
 
@@ -107,6 +117,17 @@ def main():
         raise SystemExit(
             "onnxruntime not installed. pip install -e '.[onnx]' then retry."
         ) from e
+
+    # Worker / intruder needs a model with separate person and vest classes;
+    # older drone / vest / no_vest models are shown as they are.
+    use_roles = has_roles(detector.class_names) and not args.raw
+
+    publisher = None
+    if args.mqtt:
+        if args.raw:
+            raise SystemExit("--mqtt sends intruders, so it can't be combined with --raw.")
+        from dv_train.mqtt_alerts import MqttAlertPublisher
+        publisher = MqttAlertPublisher(args.mqtt_config)
 
     camera = open_camera(args)
 
@@ -130,6 +151,8 @@ def main():
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
             detections = detector.predict(rgb)
+            if use_roles:
+                detections = assign_roles(detections)
 
             for detection in detections:
                 print(
@@ -139,6 +162,8 @@ def main():
                 )
 
             result = draw_detections(rgb, detections)
+            if publisher is not None:
+                publisher.handle(detections, (frame.shape[1], frame.shape[0]), rgb)
 
             cv2.imshow("YOLO - Drone & Vest Detection", result)
 
@@ -147,6 +172,8 @@ def main():
     finally:
         reader.stop()
         camera.release()
+        if publisher is not None:
+            publisher.close()
         cv2.destroyAllWindows()
 
 if __name__ == "__main__":

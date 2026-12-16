@@ -1,8 +1,13 @@
-"""ONNX YOLO inference for drone / vest / no_vest (ported from Raspberry localize)."""
+"""ONNX YOLO inference for drone / vest / person (ported from Raspberry localize).
+
+Class names come from the model's own metadata (Ultralytics export), so older
+drone / vest / no_vest models still label correctly.
+"""
 
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -13,7 +18,8 @@ from PIL import Image
 
 from dv_train.config import load_config
 
-CLASS_NAMES = {0: "drone", 1: "vest", 2: "no_vest"}
+# Fallback when neither the caller nor the ONNX metadata names the classes.
+CLASS_NAMES = {0: "drone", 1: "vest", 2: "person"}
 IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
 
@@ -222,7 +228,6 @@ class YoloOnnxDetector:
         self.conf_threshold = conf_threshold
         self.iou_threshold = iou_threshold
         self.keep_class_ids = list(keep_class_ids or [])
-        self.class_names = class_names or CLASS_NAMES
         self.detector_model_id = meta.get("detector_model_id")
         self.detector_model_version = meta.get("detector_model_version")
 
@@ -230,6 +235,11 @@ class YoloOnnxDetector:
             str(self.onnx_path), providers=["CPUExecutionProvider"]
         )
         self._input_name = self._session.get_inputs()[0].name
+        self.class_names = (
+            class_names
+            or onnx_class_names(self._session.get_modelmeta().custom_metadata_map)
+            or CLASS_NAMES
+        )
 
     def predict(self, rgb: np.ndarray) -> list[Detection]:
         h, w = rgb.shape[:2]
@@ -251,6 +261,20 @@ class YoloOnnxDetector:
         )
 
 
+def onnx_class_names(metadata: dict[str, str]) -> dict[int, str] | None:
+    """Parse the `names` entry Ultralytics writes into exported ONNX metadata."""
+    raw = metadata.get("names")
+    if not raw:
+        return None
+    try:
+        names = ast.literal_eval(raw)
+    except (ValueError, SyntaxError):
+        return None
+    if not isinstance(names, dict):
+        return None
+    return {int(k): str(v) for k, v in names.items()}
+
+
 def load_rgb(path: Path) -> np.ndarray:
     img = Image.open(path).convert("RGB")
     return np.asarray(img)
@@ -264,7 +288,10 @@ def draw_detections(rgb: np.ndarray, detections: list[Detection]) -> np.ndarray:
     colors = {
         "drone": (0, 165, 255),
         "vest": (0, 200, 0),
-        "no_vest": (0, 0, 220),
+        "person": (220, 120, 0),
+        "worker": (0, 200, 0),  # person wearing a vest (dv_train.roles)
+        "intruder": (0, 0, 255),  # person without one
+        "no_vest": (0, 0, 220),  # older drone / vest / no_vest models
     }
     for det in detections:
         x0, y0, x1, y1 = det.xyxy
@@ -304,15 +331,16 @@ def collect_images(paths: list[Path]) -> list[Path]:
     return images
 
 
-def _parse_class_names(raw: dict[Any, Any] | None) -> dict[int, str]:
+def _parse_class_names(raw: dict[Any, Any] | None) -> dict[int, str] | None:
+    """Config override for class names; None lets the model's metadata decide."""
     if not raw:
-        return dict(CLASS_NAMES)
+        return None
     return {int(k): str(v) for k, v in raw.items()}
 
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
-        description="Run ONNX YOLO inference for drone / vest / no_vest"
+        description="Run ONNX YOLO inference for drone / vest / person"
     )
     parser.add_argument(
         "paths",

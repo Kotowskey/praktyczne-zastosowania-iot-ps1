@@ -1,4 +1,11 @@
-"""Convert dv_dataset CSV annotations into Ultralytics YOLO layout."""
+"""Convert dv_dataset CSV annotations into Ultralytics YOLO layout.
+
+Classes: drone, vest, person. annotations.csv labels people with full-body
+VEST / NO VEST boxes; both become `person`. The vest itself (a box around just
+the hi-vis vest, inside the person box) comes from vest_boxes.csv, made by
+`python -m dv_train.vest_boxes`. A VEST frame without a usable vest box is
+dropped, so an unlabelled vest is never taught as background.
+"""
 
 from __future__ import annotations
 
@@ -12,15 +19,20 @@ from pathlib import Path
 
 import yaml
 
+from dv_train.vest_boxes import usable_vest_boxes
+
+# annotations.csv class -> YOLO class id. VEST and NO VEST boxes are both
+# full-body boxes around a person; the vest box is added from vest_boxes.csv.
 CLASS_TO_ID = {
     "DRONE": 0,
-    "VEST": 1,
+    "VEST": 2,
     "NO VEST": 2,
 }
+VEST_ID = 1
 ID_TO_NAME = {
     0: "drone",
     1: "vest",
-    2: "no_vest",
+    2: "person",
 }
 
 
@@ -77,6 +89,35 @@ def load_annotations(csv_path: Path) -> list[dict]:
                 }
             )
     return rows
+
+
+def add_vest_boxes(
+    rows: list[dict], vest_boxes: dict[str, tuple[float, float, float, float]]
+) -> tuple[list[dict], list[str]]:
+    """Add a vest box to every frame with a VEST person.
+
+    Returns (rows with vest boxes added, files dropped for lacking a usable
+    vest box). Assumes at most one vested person per frame, as in dv_dataset.
+    """
+    vest_frames: dict[str, int] = defaultdict(int)
+    for row in rows:
+        if row["cls"] == "VEST":
+            vest_frames[row["file"]] += 1
+    crowded = sorted(f for f, n in vest_frames.items() if n > 1)
+    if crowded:
+        raise ValueError(
+            f"vest_boxes.csv holds one vest per frame, but these frames have "
+            f"several VEST boxes: {crowded[:5]}"
+        )
+    dropped = sorted(f for f in vest_frames if f not in vest_boxes)
+    dropped_set = set(dropped)
+
+    out = [row for row in rows if row["file"] not in dropped_set]
+    for row in rows:
+        if row["cls"] == "VEST" and row["file"] not in dropped_set:
+            x, y, w, h = vest_boxes[row["file"]]
+            out.append({**row, "class_id": VEST_ID, "x": x, "y": y, "w": w, "h": h})
+    return out, dropped
 
 
 def split_videos_by_class(
@@ -188,9 +229,16 @@ def build(
     val_ratio: float = 0.2,
     seed: int = 42,
     link_images: bool = True,
+    vest_csv: Path | None = None,
 ) -> dict:
     csv_path = src_root / "annotations.csv"
     rows = load_annotations(csv_path)
+    vest_csv = vest_csv or src_root / "vest_boxes.csv"
+    if not vest_csv.is_file():
+        raise FileNotFoundError(
+            f"missing {vest_csv}: run `hatch run vest-boxes` and review it first"
+        )
+    rows, dropped = add_vest_boxes(rows, usable_vest_boxes(vest_csv))
     assignment = split_videos_by_class(rows, val_ratio=val_ratio, seed=seed)
     counts = write_yolo_layout(
         rows,
@@ -200,8 +248,11 @@ def build(
         link_images=link_images,
     )
     data_yaml = write_data_yaml(out_root)
+    per_class = Counter(ID_TO_NAME[row["class_id"]] for row in rows)
     summary = {
         "n_boxes": len(rows),
+        "boxes_per_class": dict(sorted(per_class.items())),
+        "dropped_vest_frames": len(dropped),
         "n_images": {"train": counts["train"], "val": counts["val"]},
         "n_videos": {
             "train": sum(1 for s in assignment.values() if s == "train"),
@@ -237,6 +288,12 @@ def main(argv: list[str] | None = None) -> None:
         action="store_true",
         help="Copy images instead of symlinking",
     )
+    parser.add_argument(
+        "--vest-boxes",
+        type=Path,
+        default=None,
+        help="Vest box CSV from dv_train.vest_boxes (default: <src>/vest_boxes.csv)",
+    )
     args = parser.parse_args(argv)
 
     summary = build(
@@ -245,6 +302,7 @@ def main(argv: list[str] | None = None) -> None:
         val_ratio=args.val_ratio,
         seed=args.seed,
         link_images=not args.copy_images,
+        vest_csv=args.vest_boxes,
     )
     print(summary)
 

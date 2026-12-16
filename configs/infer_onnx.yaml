@@ -3,7 +3,5 @@ input_size: 960
 conf_threshold: 0.35
 iou_threshold: 0.45
 keep_class_ids: []
-names:
-  0: drone
-  1: vest
-  2: no_vest
+# Class names are read from the ONNX model's metadata. Add a `names:` mapping
+# here only to override them.

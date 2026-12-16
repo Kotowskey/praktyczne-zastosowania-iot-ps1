@@ -1,4 +1,4 @@
-"""Fine-tune YOLO for drone / vest / no_vest detection."""
+"""Fine-tune YOLO for drone / vest / person detection."""
 
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def patch_torchvision_nms_cpu() -> None:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
-        description="Fine-tune YOLO for drone, vest, and no_vest detection"
+        description="Fine-tune YOLO for drone, vest, and person detection"
     )
     parser.add_argument(
         "--config", type=Path, default=Path("configs/yolo_drone_vest.yaml")
@@ -60,7 +60,7 @@ def main(argv: list[str] | None = None) -> None:
     data_yaml = repo_root / cfg.get("data_yaml", "data/yolo/drone_vest/drone_vest.yaml")
     amp = bool(cfg.get("amp", True))
     nms_cpu = bool(cfg.get("nms_cpu", False))
-    print("Classes: drone (0), vest (1), no_vest (2)")
+    print("Classes: drone (0), vest (1), person (2)")
     print(f"detector_model_id={cfg.get('detector_model_id')}")
     print(f"detector_model_version={cfg.get('detector_model_version')}")
     print(f"data_yaml={data_yaml}")
@@ -96,6 +96,7 @@ def main(argv: list[str] | None = None) -> None:
         epochs=int(cfg.get("epochs", 50)),
         imgsz=int(cfg.get("imgsz", 640)),
         batch=int(cfg.get("batch", 16)),
+        workers=int(cfg.get("workers", 8)),
         device=cfg.get("device"),
         project=str(repo_root / cfg.get("project", "artifacts/yolo")),
         name=str(cfg.get("name", "drone_vest_ft")),

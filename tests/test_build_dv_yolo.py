@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import pytest
+
 from dv_train.build_dv_yolo import (
     CLASS_TO_ID,
+    ID_TO_NAME,
+    VEST_ID,
+    add_vest_boxes,
     normalize_video_id,
     split_videos_by_class,
     xywh_abs_to_yolo,
@@ -11,7 +16,37 @@ from dv_train.build_dv_yolo import (
 
 
 def test_class_mapping():
-    assert CLASS_TO_ID == {"DRONE": 0, "VEST": 1, "NO VEST": 2}
+    # Both kinds of person box become `person`; vests come from vest_boxes.csv.
+    assert CLASS_TO_ID == {"DRONE": 0, "VEST": 2, "NO VEST": 2}
+    assert ID_TO_NAME == {0: "drone", 1: "vest", 2: "person"}
+    assert ID_TO_NAME[VEST_ID] == "vest"
+
+
+def _row(file, cls, x=0.0, y=0.0, w=10.0, h=20.0):
+    return {
+        "file": file, "cls": cls, "class_id": CLASS_TO_ID[cls], "video": "v",
+        "img_w": 100.0, "img_h": 100.0, "x": x, "y": y, "w": w, "h": h,
+    }
+
+
+def test_add_vest_boxes_adds_vest_and_drops_unboxed_frames():
+    rows = [
+        _row("VEST/a.jpg", "VEST"),
+        _row("VEST/b.jpg", "VEST"),  # no vest box -> whole frame dropped
+        _row("NO VEST/c.jpg", "NO VEST"),
+        _row("DRONE/d.jpg", "DRONE"),
+    ]
+    out, dropped = add_vest_boxes(rows, {"VEST/a.jpg": (2.0, 4.0, 6.0, 8.0)})
+    assert dropped == ["VEST/b.jpg"]
+    assert {r["file"] for r in out} == {"VEST/a.jpg", "NO VEST/c.jpg", "DRONE/d.jpg"}
+    a = sorted((r["class_id"], r["x"], r["y"], r["w"], r["h"]) for r in out if r["file"] == "VEST/a.jpg")
+    assert a == [(VEST_ID, 2.0, 4.0, 6.0, 8.0), (CLASS_TO_ID["VEST"], 0.0, 0.0, 10.0, 20.0)]
+
+
+def test_add_vest_boxes_rejects_two_vested_people_in_one_frame():
+    rows = [_row("VEST/a.jpg", "VEST"), _row("VEST/a.jpg", "VEST", x=50)]
+    with pytest.raises(ValueError):
+        add_vest_boxes(rows, {"VEST/a.jpg": (2.0, 4.0, 6.0, 8.0)})
 
 
 def test_xywh_abs_to_yolo_center():

@@ -9,12 +9,20 @@ from dv_train.infer_onnx import (
     decode_and_nms,
     decode_yolo_onnx,
     letterbox,
+    onnx_class_names,
     xywh_to_xyxy,
 )
 
 
 def test_class_names():
-    assert CLASS_NAMES == {0: "drone", 1: "vest", 2: "no_vest"}
+    assert CLASS_NAMES == {0: "drone", 1: "vest", 2: "person"}
+
+
+def test_onnx_class_names_from_metadata():
+    meta = {"names": "{0: 'drone', 1: 'vest', 2: 'no_vest'}", "task": "detect"}
+    assert onnx_class_names(meta) == {0: "drone", 1: "vest", 2: "no_vest"}
+    assert onnx_class_names({}) is None
+    assert onnx_class_names({"names": "not a dict ["}) is None
 
 
 def test_letterbox_scale_and_pad():
@@ -54,7 +62,7 @@ def _ultralytics_out(rows: list[list[float]], n_pad: int = 16) -> np.ndarray:
 
 
 def test_decode_filters_by_conf_and_class():
-    # Candidate 0: drone conf 0.9; 1: vest 0.2 (drop); 2: no_vest 0.8
+    # Candidate 0: drone conf 0.9; 1: vest 0.2 (drop); 2: person 0.8
     out = _ultralytics_out(
         [
             [100, 100, 40, 40, 0.9, 0.1, 0.05],
@@ -72,7 +80,7 @@ def test_decode_filters_by_conf_and_class():
         conf_thr=0.35,
     )
     assert len(dets) == 2
-    assert {d.class_name for d in dets} == {"drone", "no_vest"}
+    assert {d.class_name for d in dets} == {"drone", "person"}
     drone = next(d for d in dets if d.class_name == "drone")
     assert abs(drone.score - 0.9) < 1e-5
     assert drone.xyxy == [80, 80, 120, 120]
@@ -82,7 +90,7 @@ def test_decode_keep_class_ids():
     out = _ultralytics_out(
         [
             [100, 100, 40, 40, 0.9, 0.1, 0.05],  # drone
-            [300, 300, 40, 40, 0.05, 0.1, 0.8],  # no_vest
+            [300, 300, 40, 40, 0.05, 0.1, 0.8],  # person
         ]
     )
     dets = decode_yolo_onnx(
